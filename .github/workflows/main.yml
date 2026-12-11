@@ -1,0 +1,44 @@
+name: Build Official T-QT-C6 Air Mouse
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install PlatformIO & esptool
+        run: |
+          pip install platformio esptool
+
+      - name: Configure & Build Official Air_Mouse
+        run: |
+          sed -i 's|^[; ]*src_dir.*|src_dir = examples/Air_Mouse|g' platformio.ini
+          sed -i 's|^[; ]*lib_dir.*|lib_dir = libraries|g' platformio.ini
+          pio pkg install --library "h2zero/NimBLE-Arduino@^2.1.0" --library "moononournation/GFX Library for Arduino@^1.4.9"
+          pio run
+
+      - name: Merge binaries into single flashable file
+        run: |
+          BUILD_DIR=$(find .pio/build -mindepth 1 -maxdepth 1 -type d | head -n 1)
+          echo "Found build dir: $BUILD_DIR"
+          python -m esptool --chip esp32c6 merge_bin -o merged-official-airmouse.bin --flash_mode dio --flash_size 4MB \
+            0x0 "$BUILD_DIR/bootloader.bin" \
+            0x8000 "$BUILD_DIR/partitions.bin" \
+            0x10000 "$BUILD_DIR/firmware.bin"
+
+      - name: Upload merged firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: Official-TQT-C6-AirMouse
+          path: merged-official-airmouse.bin
