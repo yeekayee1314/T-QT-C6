@@ -26,6 +26,7 @@ jobs:
           sed -i 's|^[; ]*src_dir.*|src_dir = examples/Air_Mouse|g' platformio.ini
           sed -i 's|^[; ]*lib_dir.*|lib_dir = libraries|g' platformio.ini
           find . -name "lv_conf.h" -exec sed -i 's|#define LV_FONT_MONTSERRAT_12 0|#define LV_FONT_MONTSERRAT_12 1|g' {} +
+          find . -name "lv_conf.h" -exec sed -i 's|#define LV_TICK_CUSTOM 1|#define LV_TICK_CUSTOM 0|g' {} +
           pio pkg install --library "h2zero/NimBLE-Arduino@^2.1.0" --library "moononournation/GFX Library for Arduino@^1.4.9"
           pio run
 
