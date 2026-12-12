@@ -2,6 +2,9 @@
 
 #include "BoardConfig.h"
 
+// 跨檔案同步目前模式狀態供螢幕 UI 顯示
+bool g_tvMode = false;
+
 namespace app {
 
 namespace {
@@ -10,11 +13,11 @@ constexpr uint8_t kExtSwitchPin = 16;
 constexpr uint32_t kScreenTimeoutMs = 10000U;
 
 bool screenAsleep = false;
-bool prevButtonPressed = false;
+bool rawBtnLast = false;
+bool stableBtnPressed = false;
+uint32_t lastDebounceMs = 0;
 uint32_t lastBootReleaseMs = 0;
-uint32_t lastBootPressMs = 0;
-
-bool tvMode = false;
+uint32_t lastValidClickMs = 0;
 
 bool isTouching = false;
 int16_t startX = 0, startY = 0, lastX = 0, lastY = 0;
@@ -83,45 +86,59 @@ void AppController::loop() {
   const uint32_t nowMs = millis();
   const bool ready = mouse_.ready();
 
-  // 1. BOOT 掣 (GPIO 9) 或 4P 開關 (GPIO 16) 喚醒與雙擊切換模式
-  const bool btnPressed = (digitalRead(kBootPin) == LOW) || (digitalRead(kExtSwitchPin) == LOW);
-  if (btnPressed) {
-    lastBootReleaseMs = nowMs;
-    if (!prevButtonPressed) {
-      if (screenAsleep) {
-        setScreenBacklight(true);
-      }
-      imu_.begin();
-      imuOk_ = true;
+  // 1. 讀取實體按鍵並進行 25ms 硬體防彈跳 (Debounce)
+  const bool rawPressed = (digitalRead(kBootPin) == LOW) || (digitalRead(kExtSwitchPin) == LOW);
+  if (rawPressed != rawBtnLast) {
+    lastDebounceMs = nowMs;
+    rawBtnLast = rawPressed;
+  }
 
-      if (nowMs - lastBootPressMs < 380U) {
-        tvMode = !tvMode;
-        mouse_.releaseAll();
-        touchButtons_.reset();
-        lastBootPressMs = 0;
+  if ((nowMs - lastDebounceMs) > 25U) {
+    if (rawPressed != stableBtnPressed) {
+      stableBtnPressed = rawPressed;
+
+      if (stableBtnPressed) {
+        // 確認按鍵穩定按下
+        lastBootReleaseMs = nowMs;
+        if (screenAsleep) {
+          setScreenBacklight(true);
+        }
+        imu_.begin();
+        imuOk_ = true;
+
+        // 雙擊判定：兩次有效按下間隔在 60ms ~ 550ms 之間 -> 切換模式
+        const uint32_t clickGap = nowMs - lastValidClickMs;
+        if (lastValidClickMs != 0 && clickGap >= 60U && clickGap <= 550U) {
+          g_tvMode = !g_tvMode;
+          mouse_.releaseAll();
+          touchButtons_.reset();
+          ui_.showControl(imuOk_, touchOk_); // 立即刷新螢幕頂部模式文字
+          lastValidClickMs = 0;
+        } else {
+          lastValidClickMs = nowMs;
+        }
       } else {
-        lastBootPressMs = nowMs;
+        // 按鍵穩定放開，開始計算 10 秒休眠倒數
+        lastBootReleaseMs = nowMs;
       }
-    }
-  } else {
-    if (prevButtonPressed) {
-      lastBootReleaseMs = nowMs;
-    }
-    if (!screenAsleep && (nowMs - lastBootReleaseMs >= kScreenTimeoutMs)) {
-      setScreenBacklight(false);
-      mouse_.releaseAll();
-      touchButtons_.reset();
     }
   }
-  prevButtonPressed = btnPressed;
+
+  if (stableBtnPressed) {
+    lastBootReleaseMs = nowMs;
+  } else if (!screenAsleep && (nowMs - lastBootReleaseMs >= kScreenTimeoutMs)) {
+    setScreenBacklight(false);
+    mouse_.releaseAll();
+    touchButtons_.reset();
+  }
 
   // 2. 觸控螢幕處理（僅在未休眠時生效）
   if (ready && touchOk_ && !screenAsleep) {
     touch_.update(nowMs);
     const auto pt = touch_.point();
 
-    if (!tvMode) {
-      // === 模式 A：飛鼠模式 (方案 A：直接上下掃動螢幕滾輪 + 左右鍵點擊) ===
+    if (!g_tvMode) {
+      // === 模式 A：飛鼠模式 (螢幕上下掃動滾輪 + 左右鍵點擊) ===
       if (pt.down && !isTouching) {
         isTouching = true;
         startX = lastX = pt.x;
@@ -223,7 +240,7 @@ void AppController::loop() {
     reconnectRequested_ = false;
   }
 
-  motion_.setActive(ready && imuOk_ && !screenAsleep && !tvMode);
+  motion_.setActive(ready && imuOk_ && !screenAsleep && !g_tvMode);
   delay(1);
 }
 
