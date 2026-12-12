@@ -4,6 +4,8 @@
 
 #include "BoardConfig.h"
 
+extern bool g_tvMode;
+
 namespace ui {
 namespace {
 
@@ -64,7 +66,6 @@ void UiController::begin() {
 }
 
 void UiController::showPairing(bool linkConnected) {
-  // Keep the same pairing screen during host reconnect and authentication.
   lv_label_set_text(pairingLabel_, "PAIRING...");
   lv_label_set_text(pairingDetail_, linkConnected ? "CONNECTING..."
                                                  : "TQT Air Mouse");
@@ -82,8 +83,12 @@ void UiController::showControl(bool imuOk, bool touchOk) {
     lv_label_set_text(statusLabel_, "IMU ERROR");
   } else if (!touchOk) {
     lv_label_set_text(statusLabel_, "TOUCH ERROR");
+  } else if (g_tvMode) {
+    lv_label_set_text(statusLabel_, "TV REMOTE");
+    lv_obj_set_style_text_color(statusLabel_, kRightAccent, 0);
   } else {
-    lv_label_set_text(statusLabel_, "CONNECTED");
+    lv_label_set_text(statusLabel_, "AIR MOUSE");
+    lv_obj_set_style_text_color(statusLabel_, kLeftAccent, 0);
   }
   lv_scr_load(controlScreen_);
 }
