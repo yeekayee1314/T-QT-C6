@@ -16,8 +16,9 @@ float centerY = 0.0F;
 bool CursorEngine::update(const drivers::GyroSample& tilt, uint32_t nowMs,
                           int8_t& dx, int8_t& dy) {
   // 對調 X/Y 軸並修正正負號：向右傾->右、向左傾->左、向下傾->下、向上傾->上
-  const float rawX = tilt.yDps;
-  const float rawY = -tilt.xDps;
+    const float rawX = tilt.xDps;
+  const float rawY = -tilt.yDps;
+
 
   // 每次剛連線時，取樣前 50 筆數據自動設定當下握持角度為「搖桿中心點」
   if (!centerSet) {
