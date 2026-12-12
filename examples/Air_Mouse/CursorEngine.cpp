@@ -24,7 +24,7 @@ bool CursorEngine::update(const drivers::GyroSample& tilt, uint32_t nowMs,
     sumX += rawX;
     sumY += rawY;
     centerSamples++;
-    if (biasSamples >= 50) {
+    if (centerSamples >= 50) {
       centerX = sumX / static_cast<float>(centerSamples);
       centerY = sumY / static_cast<float>(centerSamples);
       centerSet = true;
