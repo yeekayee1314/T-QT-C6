@@ -1,4 +1,4 @@
-name: Build Official T-QT-C6 Air Mouse (Test 0x6B)
+name: Build Official T-QT-C6 Air Mouse (Default)
 
 on:
   push:
@@ -25,7 +25,6 @@ jobs:
         run: |
           sed -i 's|^[; ]*src_dir.*|src_dir = examples/Air_Mouse|g' platformio.ini
           sed -i 's|^[; ]*lib_dir.*|lib_dir = libraries|g' platformio.ini
-          sed -i 's|kImuAddress = 0x6A|kImuAddress = 0x6B|g' examples/Air_Mouse/BoardConfig.h
           find . -name "lv_conf.h" -exec sed -i 's|#define LV_FONT_MONTSERRAT_12 0|#define LV_FONT_MONTSERRAT_12 1|g' {} +
           find . -name "lv_conf.h" -exec sed -i 's|#define LV_TICK_CUSTOM 1|#define LV_TICK_CUSTOM 0|g' {} +
           pio pkg install --library "h2zero/NimBLE-Arduino@^2.1.0" --library "moononournation/GFX Library for Arduino@^1.4.9"
