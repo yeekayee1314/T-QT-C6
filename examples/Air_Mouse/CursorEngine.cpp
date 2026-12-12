@@ -1,35 +1,55 @@
 #include "CursorEngine.h"
 
+#include <Arduino.h>
 #include <cmath>
 
 namespace input {
 
 namespace {
-bool centerSet = false;
-int centerSamples = 0;
-float sumX = 0.0F;
-float sumY = 0.0F;
+constexpr uint8_t kBootPin = 0;       // 機身實體 BOOT 鍵 (GPIO 0)
+constexpr uint8_t kExtSwitchPin = 16; // 4P 擴展座外接開關 (GPIO 16)
+bool pinInitialized = false;
+bool wasPressed = false;
 float centerX = 0.0F;
 float centerY = 0.0F;
 }  // namespace
 
 bool CursorEngine::update(const drivers::GyroSample& tilt, uint32_t nowMs,
                           int8_t& dx, int8_t& dy) {
-  // 對調 X/Y 軸並修正正負號：向右傾->右、向左傾->左、向下傾->下、向上傾->上
-    const float rawX = tilt.xDps;
+  if (!pinInitialized) {
+    pinMode(kBootPin, INPUT_PULLUP);
+    pinMode(kExtSwitchPin, INPUT_PULLUP);
+    pinInitialized = true;
+  }
+
+  // 保留你剛才試機已經完全對正嘅 XY 軸方向
+  const float rawX = tilt.xDps;
   const float rawY = -tilt.yDps;
 
+  // 檢查係咪按住 BOOT 掣 (GPIO 0) 或者 4P 外接微動開關 (GPIO 16)
+  const bool isPressed = (digitalRead(kBootPin) == LOW) || (digitalRead(kExtSwitchPin) == LOW);
 
-  // 每次剛連線時，取樣前 50 筆數據自動設定當下握持角度為「搖桿中心點」
-  if (!centerSet) {
-    sumX += rawX;
-    sumY += rawY;
-    centerSamples++;
-    if (centerSamples >= 50) {
-      centerX = sumX / static_cast<float>(centerSamples);
-      centerY = sumY / static_cast<float>(centerSamples);
-      centerSet = true;
-    }
+  // 未按住按鍵：游標完全鎖定唔會郁
+  if (!isPressed) {
+    wasPressed = false;
+    filteredX_ = 0.0F;
+    filteredY_ = 0.0F;
+    residualX_ = 0.0F;
+    residualY_ = 0.0F;
+    lastUpdateMs_ = nowMs;
+    xActive_ = false;
+    yActive_ = false;
+    dx = 0;
+    dy = 0;
+    return false;
+  }
+
+  // 剛按下按鍵嘅第一瞬間：自動將當下握持角度設為搖桿中心點 (0, 0)！
+  if (!wasPressed) {
+    wasPressed = true;
+    centerX = rawX;
+    centerY = rawY;
+    lastUpdateMs_ = nowMs;
     dx = 0;
     dy = 0;
     return false;
@@ -49,7 +69,7 @@ bool CursorEngine::update(const drivers::GyroSample& tilt, uint32_t nowMs,
   const float offsetX = rawX - centerX;
   const float offsetY = rawY - centerY;
 
-  const float alpha = 1.0F - expf(-deltaSeconds / 0.03F);
+  const float alpha = 1.0F - expf(-deltaSeconds / 0.025F);
   filteredX_ += alpha * (offsetX - filteredX_);
   filteredY_ += alpha * (offsetY - filteredY_);
 
@@ -74,15 +94,12 @@ void CursorEngine::reset() {
   lastUpdateMs_ = 0;
   xActive_ = false;
   yActive_ = false;
-  centerSet = false;
-  centerSamples = 0;
-  sumX = 0.0F;
-  sumY = 0.0F;
+  wasPressed = false;
 }
 
 float CursorEngine::response(float deg, bool& axisActive) {
-  constexpr float kEnterDeadZone = 8.0F;
-  constexpr float kExitDeadZone = 5.0F;
+  constexpr float kEnterDeadZone = 5.0F;
+  constexpr float kExitDeadZone = 3.0F;
 
   const float magnitude = fabsf(deg);
   if (axisActive) {
