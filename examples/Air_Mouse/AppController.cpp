@@ -122,13 +122,13 @@ void AppController::loop() {
 
     if (!tvMode) {
       // === 模式 A：飛鼠模式 (方案 A：直接上下掃動螢幕滾輪 + 左右鍵點擊) ===
-      if (pt.pressed && !isTouching) {
+      if (pt.down && !isTouching) {
         isTouching = true;
         startX = lastX = pt.x;
         startY = lastY = pt.y;
         touchStartMs = nowMs;
         isScrolling = false;
-      } else if (pt.pressed && isTouching) {
+      } else if (pt.down && isTouching) {
         int16_t stepY = pt.y - lastY;
         lastX = pt.x;
         lastY = pt.y;
@@ -148,7 +148,7 @@ void AppController::loop() {
             mouse_.move(0, 0, stepY > 0 ? -2 : 2);
           }
         }
-      } else if (!pt.pressed && isTouching) {
+      } else if (!pt.down && isTouching) {
         isTouching = false;
         isScrolling = false;
       }
@@ -161,7 +161,7 @@ void AppController::loop() {
       }
     } else {
       // === 模式 B：小米盒模式 (滑動方向鍵 + 輕點OK + 長按返回) ===
-      if (pt.pressed && !isTouching) {
+      if (pt.down && !isTouching) {
         isTouching = true;
         startX = lastX = pt.x;
         startY = lastY = pt.y;
@@ -169,7 +169,7 @@ void AppController::loop() {
         gestureTriggered = false;
         activeDirKey = 0;
         ui_.setButtonPressed(input::MouseButton::Left, true);
-      } else if (pt.pressed && isTouching) {
+      } else if (pt.down && isTouching) {
         lastX = pt.x;
         lastY = pt.y;
         int16_t diffX = lastX - startX;
@@ -194,7 +194,7 @@ void AppController::loop() {
           gestureTriggered = true;
           ui_.setButtonPressed(input::MouseButton::Right, true);
         }
-      } else if (!pt.pressed && isTouching) {
+      } else if (!pt.down && isTouching) {
         isTouching = false;
         ui_.setButtonPressed(input::MouseButton::Left, false);
         ui_.setButtonPressed(input::MouseButton::Right, false);
