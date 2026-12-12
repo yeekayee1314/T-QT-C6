@@ -1,4 +1,4 @@
-name: Build Official T-QT-C6 Air Mouse
+name: Build Official T-QT-C6 Air Mouse (Test 0x6B)
 
 on:
   push:
