@@ -137,7 +137,8 @@ bool BleMouseService::begin(const char* deviceName) {
 
   NimBLEAdvertising* advertising = NimBLEDevice::getAdvertising();
   advertising->setName(deviceName);
-  advertising->setAppearance(HID_MOUSE);
+  // 改為 HID_KEYBOARD 外觀，令小米盒子 (Android TV) 同時啟用鍵盤方向鍵與滑鼠驅動
+  advertising->setAppearance(HID_KEYBOARD);
   advertising->addServiceUUID(hid_->getHidService()->getUUID());
   advertising->setPreferredParams(16, 32);
   advertising->enableScanResponse(true);
@@ -178,7 +179,7 @@ void BleMouseService::sendKey(uint8_t keycode) {
   uint8_t report[8] = {0, 0, keycode, 0, 0, 0, 0, 0};
   keyboardReport_->setValue(report, sizeof(report));
   keyboardReport_->notify();
-  delay(15);
+  vTaskDelay(pdMS_TO_TICKS(20));
   uint8_t empty[8] = {0};
   keyboardReport_->setValue(empty, sizeof(empty));
   keyboardReport_->notify();
