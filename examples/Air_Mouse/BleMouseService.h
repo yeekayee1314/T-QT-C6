@@ -28,6 +28,7 @@ class BleMouseService {
   void pressRight();
   void releaseRight();
   void releaseAll();
+  void sendKey(uint8_t keycode);
 
  private:
   class ServerCallbacks;
@@ -47,6 +48,7 @@ class BleMouseService {
   NimBLEServer* server_{nullptr};
   NimBLEHIDDevice* hid_{nullptr};
   NimBLECharacteristic* inputReport_{nullptr};
+  NimBLECharacteristic* keyboardReport_{nullptr};
   ServerCallbacks* callbacks_{nullptr};
   std::atomic<bool> linkConnected_{false};
   std::atomic<bool> ready_{false};
@@ -58,7 +60,7 @@ class BleMouseService {
   int16_t pendingX_{0};
   int16_t pendingY_{0};
   int16_t pendingWheel_{0};
-  uint8_t buttonQueue_[8]{};  // Preserve press/release edges across retries.
+  uint8_t buttonQueue_[8]{};
   uint8_t buttonQueueSize_{0};
   uint32_t lastReportMs_{0};
   std::atomic<uint16_t> consecutiveNotifyFailures_{0};
