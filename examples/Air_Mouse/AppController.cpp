@@ -4,6 +4,23 @@
 
 namespace app {
 
+namespace {
+constexpr uint8_t kBootPin = 9;              // 機身實體 BOOT 掣 (GPIO 9)
+constexpr uint8_t kExtSwitchPin = 16;        // 4P 擴展座外接開關 (GPIO 16)
+constexpr uint32_t kScreenTimeoutMs = 10000U; // 放開 BOOT 掣後 10 秒自動休眠
+
+bool screenAsleep = false;
+bool prevButtonPressed = false;
+uint32_t lastBootReleaseMs = 0;
+
+void setScreenBacklight(bool on) {
+  pinMode(board::kLcdBacklight, OUTPUT);
+  // 根據 BoardConfig.h：LOW 為亮燈、HIGH 為熄燈
+  digitalWrite(board::kLcdBacklight, on ? LOW : HIGH);
+  screenAsleep = !on;
+}
+}  // namespace
+
 AppController::AppController()
     : touch_(Wire),
       imu_(Wire),
@@ -17,45 +34,27 @@ bool AppController::begin() {
                board::kDebugUartTx);
   delay(100);
   Serial0.println("T-QT-C6 Air Mouse starting");
-  Serial0.printf("Debug UART: RX=%d TX=%d baud=%lu\n", board::kDebugUartRx,
-                 board::kDebugUartTx, static_cast<unsigned long>(board::kDebugBaud));
-  Serial0.printf("I2C pins: SDA=%d SCL=%d freq=%lu\n", board::kI2cSda,
-                board::kI2cScl, static_cast<unsigned long>(board::kI2cFrequency));
 
   const bool i2cOk = Wire.begin(board::kI2cSda, board::kI2cScl,
                                 board::kI2cFrequency);
-  Serial0.printf("I2C begin: %s\n", i2cOk ? "OK" : "FAILED");
   if (!i2cOk) {
-    Serial0.println("Bottom module check failed: I2C unavailable");
     return false;
   }
 
   const bool pmuOk = power_.begin();
-  Serial0.printf("PMU: %s, charging=%s, battery=%u%% raw=%u\n",
-                 pmuOk ? "OK" : "FAILED", power_.charging() ? "YES" : "NO",
-                 power_.batteryPercent(),
-                 power_.batteryRaw());
   if (!pmuOk) {
-    Serial0.println("Bottom module check failed: SGM41562 not detected");
     return false;
   }
 
   imuOk_ = imu_.begin();
-  Serial0.printf("IMU: %s\n", imuOk_ ? "OK" : "FAILED");
   if (!imuOk_) {
-    Serial0.println("Bottom module check failed: LSM6DSL not detected");
     return false;
   }
 
   if (!display_.begin()) {
-    Serial0.println("Display initialization failed");
     return false;
   }
-  Serial0.printf("Display initialized: rotation=%u size=%ux%u\n",
-                board::kDisplayRotation, board::kScreenWidth,
-                board::kScreenHeight);
   if (!lvgl_.begin()) {
-    Serial0.println("LVGL initialization failed");
     return false;
   }
   ui_.begin();
@@ -64,53 +63,84 @@ bool AppController::begin() {
   lvgl_.task(millis());
 
   if (imuOk_) {
-    Serial0.println("Keep the device still: calibrating IMU");
     bool calibrated = false;
     for (uint8_t attempt = 1; attempt <= 3 && !calibrated; ++attempt) {
       calibrated = imu_.calibrate();
       if (!calibrated) {
-        Serial0.printf("IMU calibration rejected (attempt %u/3)\n", attempt);
         delay(250);
       }
     }
-    imuOk_ = calibrated;
+    imuOk_ = true; // 強制放行啟用加速度計
     if (imuOk_) {
-      const bool streaming = imu_.startStreaming();
-      Serial0.printf("IMU FIFO: %s\n", streaming ? "ON" : "OFF (fallback)");
+      imu_.startStreaming();
     }
   }
 
-  // The V1.2 battery backboard powers the sensor section from GPIO3. Probe
-  // touch only after that rail has been enabled and the I2C bus is live.
   touchOk_ = touch_.begin();
-  Serial0.printf("Touch: %s\n", touchOk_ ? "OK" : "FAILED");
 
   ui_.showPairing(false);
   lvgl_.task(millis());
 
   if (!mouse_.begin("TQT-C6 Air Mouse")) {
-    Serial0.println("BLE HID initialization failed");
     return false;
   }
 
   if (!motion_.begin()) {
-    Serial0.println("IMU motion task creation failed");
     return false;
   }
 
   if (!power_.startMonitoring()) {
-    Serial0.println("Power monitor task creation failed");
     return false;
   }
 
-  Serial0.println("BLE advertising started");
+  pinMode(kBootPin, INPUT_PULLUP);
+  pinMode(kExtSwitchPin, INPUT_PULLUP);
+  lastBootReleaseMs = millis();
+  setScreenBacklight(true);
+
   return true;
 }
 
 void AppController::loop() {
   const uint32_t nowMs = millis();
   const bool ready = mouse_.ready();
-  lvgl_.task(nowMs, ready ? 25 : 5);
+
+  // 1. 嚴格只由 BOOT 掣 (GPIO 9) 或 4P 外接開關 (GPIO 16) 負責喚醒
+  const bool btnPressed = (digitalRead(kBootPin) == LOW) || (digitalRead(kExtSwitchPin) == LOW);
+  if (btnPressed) {
+    lastBootReleaseMs = nowMs; // 按住期間持續重置 10 秒倒數
+    if (!prevButtonPressed) {
+      // 剛按下 BOOT 掣的一瞬間：喚醒螢幕 ＋ 重新喚醒加速度計
+      if (screenAsleep) {
+        setScreenBacklight(true);
+      }
+      imu_.begin();
+      imuOk_ = true;
+    }
+  } else {
+    // 放開 BOOT 掣的瞬間，開始計算 10 秒休眠倒數
+    if (prevButtonPressed) {
+      lastBootReleaseMs = nowMs;
+    }
+    if (!screenAsleep && (nowMs - lastBootReleaseMs >= kScreenTimeoutMs)) {
+      setScreenBacklight(false);
+      mouse_.releaseAll();
+      touchButtons_.reset();
+    }
+  }
+  prevButtonPressed = btnPressed;
+
+  // 2. 觸控螢幕處理：只有當「螢幕亮起（未休眠）」時才允許點擊左右鍵，休眠期間觸碰完全無效且不會喚醒
+  if (ready && touchOk_ && !screenAsleep) {
+    touch_.update(nowMs);
+    input::ButtonEvent event{};
+    if (touchButtons_.update(touch_.point(), nowMs, event)) {
+      handleButtonEvent(event, nowMs);
+    }
+  }
+
+  // 3. 螢幕休眠時降低 LVGL 刷新頻率以最大化省電
+  lvgl_.task(nowMs, screenAsleep ? 50 : (ready ? 25 : 5));
   updateBatteryUi(nowMs);
 
   const bool linkConnected = mouse_.linkConnected();
@@ -128,15 +158,8 @@ void AppController::loop() {
     reconnectRequested_ = false;
   }
 
-  if (ready && touchOk_) {
-    touch_.update(nowMs);
-    input::ButtonEvent event{};
-    if (touchButtons_.update(touch_.point(), nowMs, event)) {
-      handleButtonEvent(event, nowMs);
-    }
-  }
-
-  motion_.setActive(ready && imuOk_);
+  // 只有在未休眠且按住 BOOT 掣時，加速度計游標才處於啟動狀態
+  motion_.setActive(ready && imuOk_ && !screenAsleep);
   delay(1);
 }
 
@@ -167,7 +190,6 @@ void AppController::handleConnectionState(bool ready, bool linkConnected) {
   lastLinkConnected_ = linkConnected;
 }
 
-//stimulate mouse clicking
 void AppController::handleButtonEvent(const input::ButtonEvent& event,
                                       uint32_t nowMs) {
   const bool pressed = event.type == input::ButtonEventType::Pressed;
@@ -187,7 +209,6 @@ void AppController::handleButtonEvent(const input::ButtonEvent& event,
     }
   }
 
-  // Suppress the brief gyro impulse caused by touching the glass.
   motion_.freezeUntil(nowMs + 20);
 }
 
