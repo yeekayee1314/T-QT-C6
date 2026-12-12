@@ -23,6 +23,14 @@ void prepareScreen(lv_obj_t* screen) {
   lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
 }
 
+void setPanelText(lv_obj_t* panel, const char* title, const char* subtitle) {
+  if (panel == nullptr) return;
+  lv_obj_t* titleObj = lv_obj_get_child(panel, 0);
+  lv_obj_t* subObj = lv_obj_get_child(panel, 1);
+  if (titleObj != nullptr) lv_label_set_text(titleObj, title);
+  if (subObj != nullptr) lv_label_set_text(subObj, subtitle);
+}
+
 }  // namespace
 
 void UiController::begin() {
@@ -86,9 +94,13 @@ void UiController::showControl(bool imuOk, bool touchOk) {
   } else if (g_tvMode) {
     lv_label_set_text(statusLabel_, "TV REMOTE");
     lv_obj_set_style_text_color(statusLabel_, kRightAccent, 0);
+    setPanelText(leftPanel_, "SWIPE", "DIR / OK");
+    setPanelText(rightPanel_, "HOLD", "BACK");
   } else {
     lv_label_set_text(statusLabel_, "AIR MOUSE");
     lv_obj_set_style_text_color(statusLabel_, kLeftAccent, 0);
+    setPanelText(leftPanel_, "L", "LEFT");
+    setPanelText(rightPanel_, "R", "RIGHT");
   }
   lv_scr_load(controlScreen_);
 }
