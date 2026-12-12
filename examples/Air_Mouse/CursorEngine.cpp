@@ -6,7 +6,7 @@
 namespace input {
 
 namespace {
-constexpr uint8_t kBootPin = 0;       // 機身實體 BOOT 鍵 (GPIO 0)
+constexpr uint8_t kBootPin = 9;       // 機身實體 BOOT 鍵 (GPIO 0)
 constexpr uint8_t kExtSwitchPin = 16; // 4P 擴展座外接開關 (GPIO 16)
 bool pinInitialized = false;
 bool wasPressed = false;
